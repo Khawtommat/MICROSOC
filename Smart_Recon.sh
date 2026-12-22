@@ -35,6 +35,20 @@
 
 set -uo pipefail
 
+# TARGET เป็น positional argument ตัวแรก จึงต้องตรวจ help ก่อนกำหนด TARGET;
+# เดิม `./Smart_Recon.sh -h` ถูกตีความเป็น host และเริ่มสร้าง output folder.
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    cat <<'EOF'
+วิธีใช้:
+  โหมด interactive: ./Smart_Recon.sh TARGET
+  โหมด cron: ./Smart_Recon.sh TARGET --non-interactive [--deep] [--web=gobuster|nikto|both|skip] [--db=path] [--gentle] [--low-impact]
+
+  --gentle       สแกนช้าลงเพื่อลดภาระ target
+  --low-impact   ลด CPU/IO priority ของ process
+EOF
+    exit 0
+fi
+
 TARGET="${1:-}"
 DATE=$(date +"%Y-%m-%d-%H-%M")
 DB_FILE="microsoc.db"
@@ -473,6 +487,16 @@ NMAP_FAST_XML="$OUTPUT_DIR/NMAP_FAST.xml"
 NMAP_FAST_TSV="$OUTPUT_DIR/.nmap_fast.tsv"
 nmap --top-ports 1000 "$NMAP_TIMING" "$TARGET" -oN "$NMAP_FAST_LOG" -oX "$NMAP_FAST_XML" 2>"$OUTPUT_DIR/NMAP_FAST.err"
 NMAP_FAST_EXIT=$?
+# Some containers run the process as UID 0 but do not grant CAP_NET_RAW.
+# Nmap then auto-selects privileged/raw-socket mode and fails before scanning.
+# Retry only for that specific capability failure with TCP connect scanning;
+# ordinary scan errors retain their original non-zero result.
+if [ "$NMAP_FAST_EXIT" -ne 0 ] && grep -qi "raw socket" "$OUTPUT_DIR/NMAP_FAST.err"; then
+    echo -e "${YELLOW}[*] Nmap raw socket ถูกปฏิเสธ — ลองโหมด unprivileged (TCP connect)${NC}"
+    nmap --unprivileged --top-ports 1000 "$NMAP_TIMING" "$TARGET" \
+        -oN "$NMAP_FAST_LOG" -oX "$NMAP_FAST_XML" 2>"$OUTPUT_DIR/NMAP_FAST.err"
+    NMAP_FAST_EXIT=$?
+fi
 parse_nmap_xml "$NMAP_FAST_XML" "$NMAP_FAST_TSV"
 FAST_STATUS=$(nmap_scan_status "$NMAP_FAST_EXIT" "$NMAP_FAST_TSV")
 if [ "$FAST_STATUS" != "completed" ]; then
@@ -495,6 +519,12 @@ if [ "$RUN_DEEP" -eq 1 ]; then
     NMAP_DEEP_TSV="$OUTPUT_DIR/.nmap_deep.tsv"
     nmap -sC -sV -Pn "$NMAP_TIMING" "$TARGET" -oN "$NMAP_DEEP_LOG" -oX "$NMAP_DEEP_XML" 2>"$OUTPUT_DIR/NMAP_DEEP.err"
     NMAP_DEEP_EXIT=$?
+    if [ "$NMAP_DEEP_EXIT" -ne 0 ] && grep -qi "raw socket" "$OUTPUT_DIR/NMAP_DEEP.err"; then
+        echo -e "${YELLOW}[*] Nmap raw socket ถูกปฏิเสธ — ลองโหมด unprivileged (TCP connect)${NC}"
+        nmap --unprivileged -sC -sV -Pn "$NMAP_TIMING" "$TARGET" \
+            -oN "$NMAP_DEEP_LOG" -oX "$NMAP_DEEP_XML" 2>"$OUTPUT_DIR/NMAP_DEEP.err"
+        NMAP_DEEP_EXIT=$?
+    fi
     parse_nmap_xml "$NMAP_DEEP_XML" "$NMAP_DEEP_TSV"
     DEEP_STATUS=$(nmap_scan_status "$NMAP_DEEP_EXIT" "$NMAP_DEEP_TSV")
 
