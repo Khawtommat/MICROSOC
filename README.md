@@ -1,172 +1,170 @@
-# 🛡️ Micro-SOC
+# MICROSOC GUI
 
-ระบบเฝ้าระวังความปลอดภัยไซเบอร์ขนาดเล็ก (Micro Security Operations Center) พัฒนาด้วย **Bash + SQLite** รวม 4 ความสามารถหลักที่ปกติต้องซื้อซอฟต์แวร์ SOC ราคาแพงถึงจะมี ไว้ในชุดสคริปต์เดียวที่รันได้บนเครื่อง Linux ทั่วไป
+Desktop GUI (Tkinter) สำหรับควบคุมระบบ MICROSOC (Micro Security Operations
+Center) โดยไม่ต้องพิมพ์คำสั่งใน Terminal — Python เป็นแค่ชั้น GUI/orchestration
+ส่วน **backend ยังเป็น Bash scripts เดิมทั้งหมด** (`Log_Sentinel.sh`,
+`Smart_Recon.sh`, `IP_Intel.sh`, `Micro_SOC_Report.sh`) เรียกผ่าน
+`subprocess.Popen()` ตรงๆ ไม่มีการเขียน logic ตรวจจับ/สแกนใหม่เลย
 
-> โปรเจคนี้พัฒนาขึ้นระหว่างการเรียนรู้ เพื่อเป็นเครื่องมือเฝ้าระวังเครือข่ายขนาดเล็กที่ติดตั้งง่าย ไม่ต้องพึ่งพา service ภายนอกที่มีค่าใช้จ่าย
-
----
-
-## ✨ Features
-
-- **Log Sentinel (IPS)** — ตรวจจับ IP ที่ login ผิดพลาดถี่ผิดปกติด้วย sliding-window algorithm (O(n)) และสั่งบล็อกอัตโนมัติผ่าน `iptables`
-- **Smart Recon (CASM)** — สแกนพอร์ต/บริการด้วย `nmap`, `gobuster`, `nikto` พร้อม **Delta Reporting**: แจ้งเตือนเฉพาะพอร์ตที่เปิดใหม่ ลดปัญหา Alert Fatigue
-- **IP Intelligence** — เสริมข้อมูล IP ที่น่าสงสัยอัตโนมัติ (RDAP/WHOIS, GeoIP, AbuseIPDB reputation) พร้อมให้ **Risk Score 0-100** แบบมีเหตุผลประกอบทุกแต้ม (rule-based ไม่ใช่ black-box)
-- **Unified Dashboard** — สรุปผลทั้งระบบเป็นหน้าเว็บเดียว อ่านง่าย มีปุ่มกลับหน้าแรกจากทุกหน้ารายงานย่อย พร้อมส่งสรุปเข้า **Telegram** อัตโนมัติ
-- **All-in-One Launcher** — รันทั้ง 4 ระบบผ่านคำสั่งเดียว ถามค่าที่จำเป็นแบบ interactive ไม่ต้องจำ syntax argument
-
-## 🏗️ Architecture
+## 1. โครงสร้างไฟล์ที่ส่งมอบ
 
 ```
-                    ┌─────────────────────────────┐
-                    │        MICROSOC.sh          │
-                    │   (all-in-one launcher)     │
-                    └──────────────┬──────────────┘
-                                   │
-        ┌──────────────────┬───────┴───────┐
-        ▼                  ▼               ▼
-┌───────────────┐  ┌──────────────────┐  ┌──────────────┐
-│ Log_Sentinel  │  │  Smart_Recon.sh  │  │  IP_Intel.sh │
-│     .sh       │  │                  │  │  (เสริม ไม่   │
-│  (ตรวจจับ +   │  │  (สแกนพอร์ต +    │  │   บังคับ)     │
-│   Auto-Ban)   │  │  Delta Reporting)│  │              │
-└───────┬───────┘  └────────┬─────────┘  └──────┬───────┘
-        │                   │                    │
-        └───────────────────┼────────────────────┘
-                             ▼
-                   ┌─────────────────┐
-                   │  microsoc.db    │  (SQLite: ips_logs, recon_*,
-                   └────────┬────────┘   ip_intelligence, ip_risk_*)
-                             ▼
-                   ┌─────────────────────┐
-                   │ Micro_SOC_Report.sh │
-                   │  → dashboard.html   │
-                   │  → Telegram         │
-                   └─────────────────────┘
+microsoc_gui.py            <- entry point, รันไฟล์นี้
+gui/
+  app.py                   <- application shell (หน้าต่างหลัก, sidebar, page switching)
+  theme.py                 <- dark cybersecurity theme (ttk style)
+  config.py                <- โหลด/บันทึกค่า Project Directory, DB Path (~/.microsoc_gui_config.json)
+  process_runner.py        <- รัน bash script แบบ background thread + queue, ไม่ใช้ shell=True
+  db.py                    <- อ่าน microsoc.db แบบ read-only เท่านั้น (ไม่ DROP/DELETE/UPDATE)
+  dependency_check.py      <- ตรวจ tool/scripts/telegram.env/ip_intel.env (ไม่อ่านค่า secret)
+  validators.py             <- ตรวจสอบ input (IP/target/ตัวเลข) ก่อนเรียก subprocess
+  widgets.py                <- StatCard, StatusBadge, LogConsole, Treeview helper
+  sidebar.py                <- แถบเมนูซ้าย 6 หน้า
+  pages/
+    overview.py              <- หน้า Overview + ปุ่ม "Run Full MICROSOC"
+    log_analysis.py           <- หน้าควบคุม Log_Sentinel.sh
+    network_recon.py          <- หน้าควบคุม Smart_Recon.sh
+    ip_intelligence.py        <- หน้าควบคุม IP_Intel.sh
+    reports.py                <- หน้าควบคุม Micro_SOC_Report.sh + export
+    settings.py                <- Path, dependency check, config check, version
+requirements.txt            <- ไม่มี third-party package (stdlib ล้วน)
+README.md                   <- ไฟล์นี้
 ```
 
-## 📁 องค์ประกอบไฟล์
+วาง `microsoc_gui.py` และโฟลเดอร์ `gui/` ไว้ **ในโฟลเดอร์เดียวกับ**
+`MICROSOC.sh`, `Log_Sentinel.sh`, `Smart_Recon.sh`, `Micro_SOC_Report.sh`,
+`IP_Intel.sh`, `microsoc.db`, `schema.sql`, `schema_ip_intel.sql`,
+`telegram.env`, `ip_intel.env` (หรือภายหลังค่อยไปตั้ง Project Directory
+ใหม่ในหน้า Settings ก็ได้)
 
-| ไฟล์                   | หน้าที่                                                                        |
-|------------------------|----------------------------------------------------------------------------------|
-| `Log_Sentinel.sh`      | ตรวจจับ IP ต้องสงสัยจาก log (`auth.log` / `secure`) + Auto-Ban ผ่าน `iptables` |
-| `Smart_Recon.sh`       | สแกนพอร์ต/บริการ + Web recon (`gobuster`, `nikto`) พร้อม Delta Reporting       |
-| `IP_Intel.sh`          | เสริมข้อมูล IP (RDAP/GeoIP/AbuseIPDB) + คำนวณ Risk Score — stage เสริม        |
-| `Micro_SOC_Report.sh`  | สร้าง HTML Dashboard รวมผล + ส่งสรุปเข้า Telegram                             |
-| `MICROSOC.sh`          | รันทั้ง 4 ระบบข้างต้นในคำสั่งเดียว แบบ interactive                             |
-| `schema.sql`           | โครงสร้างฐานข้อมูลหลัก (5 ตาราง)                                               |
-| `schema_ip_intel.sql`  | โครงสร้างฐานข้อมูลเสริมของ `IP_Intel.sh` (4 ตาราง แยกจากข้างบน)               |
-| `sample_data.sql`      | ข้อมูลตัวอย่าง (ปลอมทั้งหมด) สำหรับลองระบบโดยไม่ต้องมี log/target จริง         |
-| `Guide.txt`            | คู่มือฉบับเต็ม อธิบายทุก flag/ตัวอย่างการใช้งานของแต่ละสคริปต์                |
-
-## 🔧 ติดตั้ง
+## 2. วิธีติดตั้ง
 
 ```bash
-# ติดตั้งเครื่องมือที่จำเป็น (Kali Linux มีให้ครบอยู่แล้ว)
-sudo apt install sqlite3 nmap gobuster nikto curl python3
-
-# clone แล้วให้สิทธิ์รันไฟล์
-git clone https://github.com/Khawtommat/MICROSOC.git
-cd MICROSOC
-chmod +x *.sh
+# Kali / Debian / Ubuntu
+sudo apt install python3 python3-tk bash sqlite3 nmap
+# optional:
+sudo apt install gobuster nikto curl iptables
 ```
 
-## 🚀 เริ่มใช้งาน
+ไม่ต้อง `pip install` อะไรเลย (ดู requirements.txt) — ใช้แต่ Python
+standard library
 
-### ลองด้วยข้อมูลตัวอย่าง (เร็วที่สุด ไม่ต้องมี log/target จริง)
+## 3. วิธีเปิดโปรแกรม
 
 ```bash
-sqlite3 microsoc.db < schema.sql
-sqlite3 microsoc.db < sample_data.sql
-./Micro_SOC_Report.sh -d microsoc.db -o dashboard.html
+cd /path/to/microsoc-project     # โฟลเดอร์ที่มี MICROSOC.sh ฯลฯ
+python3 microsoc_gui.py
 ```
 
-เปิด `dashboard.html` ดูผลได้ทันที
+**ห้ามเปิดด้วย `sudo` เป็นค่าเริ่มต้น** — ถ้าเปิดด้วย root โปรแกรมจะเตือน
+ทันที สิทธิ์ root จำเป็นเฉพาะตอนเปิด **Auto-Ban (-b) แบบไม่ใช่ Dry-run**
+ในหน้า Log Analysis เท่านั้น (ถ้าจะใช้งานจริง ให้ปิดโปรแกรมแล้วเปิดใหม่
+ด้วย `sudo python3 microsoc_gui.py`)
 
-### รันระบบเต็มรูปแบบกับข้อมูลจริง
+## 4. หน้าจอทั้ง 6 ส่วน
 
-```bash
-./MICROSOC.sh
-```
+| หน้า | ควบคุม script | หมายเหตุ |
+|---|---|---|
+| Overview | — (อ่าน DB อย่างเดียว) + ปุ่ม Run Full MICROSOC | รันทุก stage ตามลำดับเดียวกับ `MICROSOC.sh` |
+| Log Analysis | `Log_Sentinel.sh` | `-f -t -w -d -A -b -n -L -o` ตามจริง |
+| Network Recon | `Smart_Recon.sh` | เรียกด้วย `--non-interactive` เสมอ |
+| IP Intelligence | `IP_Intel.sh` | `-d -o --limit --check --no-reputation --telegram` |
+| Reports & Dashboard | `Micro_SOC_Report.sh` | `-d -o -e -x --telegram` |
+| Settings | — | Path, dependency, telegram/abuseipdb config check, version |
 
-สคริปต์จะถามทีละขั้นตอน:
+### ตั้งเวลาการดึง Log
 
-1. ไฟล์ log ที่ต้องการตรวจสอบ (เช่น `/var/log/auth.log` หรือ `/var/log/secure`)
-2. IP/domain เป้าหมายที่ต้องการสแกน
-3. ต้องการเปิด Auto-Ban ทันทีหรือไม่ (ต้องรันด้วย `sudo -E` ถ้าเลือกเปิด)
-4. ต้องการส่งสรุปเข้า Telegram หรือไม่
-5. ต้องการรัน IP Intelligence เสริมข้อมูล IP ที่เจอหรือไม่ (ถามเฉพาะตอนมีไฟล์ `IP_Intel.sh`)
+ในหน้า **Settings → Log Collection Schedule** เลือกได้ 3 แบบ: **Manual**
+(อัปโหลด/เลือกไฟล์เองเหมือนเดิม), **Every day — 00:00**, หรือ **Every 7
+days — Sunday 00:00**. สองแบบอัตโนมัติจะเพิ่มเฉพาะรายการ cron ที่ GUI เป็น
+เจ้าของ และเรียก `microsoc_remote/microsoc_cron.sh` ซึ่งดึง SSH log ตาม
+`targets.conf` จากนั้นวิเคราะห์แบบ Dry-run โดย Auto-Ban ปิดอยู่เสมอ. การกลับ
+ไปเลือก Manual จะลบเฉพาะรายการ cron ของ GUI โดยไม่แตะ cron อื่นของผู้ใช้.
 
-### รันแยกทีละส่วน (สำหรับ cron job)
+### Run Full MICROSOC (หน้า Overview)
 
-```bash
-# ตรวจจับ + แบนอัตโนมัติ
-sudo ./Log_Sentinel.sh -f /var/log/auth.log -b
+รันตามลำดับ **Log_Sentinel.sh → Smart_Recon.sh → IP_Intel.sh (optional)
+→ Micro_SOC_Report.sh** เหมือน `MICROSOC.sh` เดิมทุกประการ (เรียกแต่ละ
+script เองแทนการเรียก `MICROSOC.sh` ตรงๆ เพราะตัวนั้นเป็น interactive
+wrapper ที่ถาม stdin — การเรียกแยกทำให้ non-interactive ได้เต็มที่และยัง
+คุมลำดับ/เงื่อนไขเดียวกันทุกอย่าง) สถานะรวมคำนวณตามกติกาเดิม:
 
-# สแกนแบบไม่ต้องตอบคำถาม (เหมาะกับ cron)
-./Smart_Recon.sh 192.168.1.10 --non-interactive --web=skip
+- **SUCCESS** — ทุก stage หลัก exit 0 (และ Log_Sentinel ไม่ exit=2)
+- **PARTIAL** — Micro_SOC_Report.sh (stage สร้าง dashboard.html) สำเร็จ
+  แต่ stage ก่อนหน้ามีปัญหา (รวมถึง Log_Sentinel exit=2 = บันทึก DB ไม่สำเร็จ)
+- **FAILED** — Micro_SOC_Report.sh เอง error
 
-# เสริมข้อมูล IP ที่เจอ
-./IP_Intel.sh
+IP_Intel.sh เป็น optional stage แยกสถานะ ไม่กระทบ SUCCESS/PARTIAL/FAILED
+ของ 3 stage หลัก ตรงตามพฤติกรรมเดิมของ launcher
 
-# สร้าง dashboard + ส่ง Telegram
-./Micro_SOC_Report.sh -d microsoc.db -o dashboard.html --telegram
-```
+## 5. มาตรการความปลอดภัยที่ยังคงไว้
 
-## 🔔 การตั้งค่า Telegram
+- Auto-Ban (`-b`) และการเปิด Auto-Ban จริง (ไม่ใช่ Dry-run) **ปิดเป็นค่า
+  เริ่มต้นเสมอ** — Dry-run (`-n`) **เปิดเป็นค่าเริ่มต้นเสมอ**
+- เปิด Auto-Ban จริง (ปิด Dry-run) ต้อง**พิมพ์ "YES" ยืนยัน**ในกล่องโต้ตอบ
+  ก่อนเริ่ม และต้องตรวจสิทธิ์ root ก่อนเสมอ (ไม่งั้น Log_Sentinel.sh เองจะ
+  fail อยู่ดี แต่ GUI เช็คให้ก่อนเพื่อไม่ให้ผู้ใช้เสียเวลา)
+- เรียก subprocess ด้วย **argument list เท่านั้น ไม่มี `shell=True`**
+  ที่ไหนในโค้ดเลย (ดู `process_runner.py`)
+- ไม่มีการอ่าน/แสดง `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+  `ABUSEIPDB_API_KEY` บนหน้าจอหรือ log ใดๆ — ตรวจสอบได้แค่ "ตั้งค่าไว้
+  หรือยัง" (true/false) ในหน้า Settings เท่านั้น ค่าจริงถูกโหลดโดยตัว
+  bash script เองจาก `telegram.env` / `ip_intel.env` ตามพฤติกรรมเดิม
+- ก่อนเริ่ม scan/analysis ทุกครั้ง ผู้ใช้ต้องติ๊กยืนยันว่าได้รับอนุญาตให้
+  ตรวจสอบ target/log นั้นจริง
+- ทุก input (log path, target, threshold, window, limit, IP) ถูก validate
+  ก่อนประกอบ argument list เสมอ (`validators.py`)
+- `db.py` เป็น read-only connection (`mode=ro`) ไม่มีคำสั่งเขียน/ลบข้อมูล
+  ใดๆ ในโค้ด GUI เลย — การเขียน DB ทั้งหมดทำโดยตัว bash script เท่านั้น
+- ตารางใด query ไม่พบ (DB ใหม่/ยังไม่มีข้อมูล) จะแสดง **"No Data"**
+  ไม่มีการสร้างข้อมูลตัวอย่างมาแสดงแทนเด็ดขาด
 
-1. คุยกับ [@BotFather](https://t.me/BotFather) ใน Telegram พิมพ์ `/newbot` ทำตามขั้นตอนจนได้ **Bot Token**
-2. หา **Chat ID** ของตัวเอง/กลุ่มที่จะรับแจ้งเตือน เช่นคุยกับ `@userinfobot`
-3. ตั้งค่าเป็น environment variable ก่อนรัน หรือสร้างไฟล์ `telegram.env` ไว้โฟลเดอร์เดียวกับสคริปต์:
+## 6. ไฟล์เดิมที่ถูกแก้ไข — **ไม่มีเลย**
 
-```bash
-export TELEGRAM_BOT_TOKEN="123456:ABC-xxx"
-export TELEGRAM_CHAT_ID="123456789"
-```
+`MICROSOC.sh`, `Log_Sentinel.sh`, `Smart_Recon.sh`, `Micro_SOC_Report.sh`,
+`IP_Intel.sh`, `schema.sql`, `schema_ip_intel.sql` **ไม่ถูกแก้ไขแม้แต่
+บรรทัดเดียว** — ทั้งหมดนี้เป็นไฟล์ใหม่ (`microsoc_gui.py` + โฟลเดอร์
+`gui/`) ที่เรียกใช้ไฟล์เดิมผ่าน `subprocess` เท่านั้น ตามข้อกำหนดของ
+โปรเจกต์ที่ห้ามเขียน backend ใหม่หรือลบ/เปลี่ยนไฟล์เดิม
 
-⚠️ **ห้าม commit ไฟล์ `.env` ขึ้น git เด็ดขาด** มี token/API key อยู่ข้างใน (`.gitignore` ของ repo นี้กันไว้ให้แล้ว)
+## 7. ผลการทดสอบจริง (ทดสอบบน Linux container ที่จำลองสภาพแวดล้อม Kali)
 
-## 🌐 การตั้งค่า IP Intelligence / AbuseIPDB (ไม่บังคับ)
+ทดสอบด้วย headless X server (`Xvfb` + `xvfb-run`) และ project directory
+จำลองที่คัดลอก script จริงทั้ง 5 ไฟล์มาวางพร้อม `microsoc.db` ที่สร้างจาก
+`schema.sql` + `schema_ip_intel.sql` จริง:
 
-`IP_Intel.sh` ใช้ RDAP + GeoIP ได้ฟรีทันทีโดยไม่ต้องตั้งค่าอะไร ถ้าอยากได้คะแนน reputation จาก AbuseIPDB เพิ่ม:
+1. ✅ สร้าง `MicrosocApp` และสลับทั้ง 6 หน้าได้โดยไม่มี exception
+   (`overview`, `log_analysis`, `network_recon`, `ip_intelligence`,
+   `reports`, `settings`)
+2. ✅ `db.py` อ่านสถิติ/ตาราง/known IP/known target ได้ถูกต้องจาก DB จริง
+   และคืนค่า `None`/`[]` (ไม่ crash) เมื่อ DB ไม่มีอยู่จริง
+3. ✅ `ProcessRunner` เรียก `Log_Sentinel.sh -f sample_auth.log -t 5 -w 600
+   -d microsoc.db -o report.txt -n` จริงผ่าน argument list (ไม่ใช้
+   `shell=True`), stream stdout แบบ real-time ได้ถูกต้อง, คืน exit
+   code = 0, และข้อมูลถูกบันทึกลง `ips_logs` จริง (ตรวจด้วย `sqlite3`
+   โดยตรงหลังรันเสร็จ)
+4. ✅ เรียก `Smart_Recon.sh 127.0.0.1 --non-interactive --web=skip
+   --db=microsoc.db` จริง (มี `nmap` ติดตั้ง) — สแกนสำเร็จ, exit code 0,
+   บันทึกลง `recon_scans`/`recon_assets` จริง
+5. ✅ เรียก `Micro_SOC_Report.sh -d microsoc.db -o dashboard.html -e csv
+   -x exports` จริง — สร้าง `dashboard.html` และไฟล์ CSV export จริงสำเร็จ
+6. ✅ `IP_Intel.sh -h` และ `Smart_Recon.sh --help` แสดง usage ตรงกับที่
+   GUI ใช้ประกอบ argument (ยืนยัน argument names ตรงกับ source code จริง
+   ก่อนเขียน GUI)
+7. ✅ ทดสอบกรณี DB/ไฟล์ไม่มีอยู่จริง (`get_overview_stats` กับ path ที่
+   ไม่มีไฟล์) — คืนค่า `None` ทุก field แทนการ crash หรือสร้างข้อมูลหลอก
 
-1. สมัครฟรีที่ [abuseipdb.com](https://www.abuseipdb.com) (free tier 1,000 request/วัน ไม่มีค่าใช้จ่าย)
-2. สร้างไฟล์ `ip_intel.env`:
-   ```bash
-   ABUSEIPDB_API_KEY="your_key_here"
-   ```
+**ข้อจำกัดของการทดสอบรอบนี้:** รันในสภาพแวดล้อม container ที่ไม่ใช่ Kali
+Linux จริง และไม่มี GUI แบบ interactive ให้คลิกเองจริงๆ (ทดสอบผ่าน script
+อัตโนมัติที่เรียก method เดียวกับที่ปุ่มใน GUI เรียก) — แนะนำให้ทดสอบคลิก
+ปุ่มจริงบนเครื่อง Kali Desktop อีกครั้งก่อนใช้งานจริง โดยเฉพาะ caseที่ต้อง
+ใช้สิทธิ์ root (Auto-Ban จริง) และ `gobuster`/`nikto` ที่ไม่ได้ติดตั้งใน
+container ทดสอบนี้
 
-## ⏰ ตั้งเป็น Cron Job (รันอัตโนมัติทุกวัน)
+## 8. ข้อควรรู้เพิ่มเติม
 
-```bash
-crontab -e
-```
-
-```cron
-# ตรวจจับ log ทุก 10 นาที
-*/10 * * * *  /path/to/Log_Sentinel.sh -f /var/log/auth.log -b
-
-# สแกนพื้นผิวการโจมตีทุกเที่ยงคืน
-0 0 * * *  /path/to/Smart_Recon.sh 192.168.1.10 --non-interactive --web=skip
-
-# เสริมข้อมูล IP ใหม่ทุกชั่วโมง
-0 * * * *  /path/to/IP_Intel.sh
-
-# ส่งสรุปเข้า Telegram ทุกเช้า 07:00
-0 7 * * *  TELEGRAM_BOT_TOKEN="xxx" TELEGRAM_CHAT_ID="xxx" /path/to/Micro_SOC_Report.sh --telegram
-```
-
-## 🧪 การทดสอบ
-
-โปรเจคผ่านการทดสอบด้วย:
-
-- ไฟล์ log จำลอง 10,000 บรรทัด (ผสมการเชื่อมต่อปกติและรูปแบบการโจมตี)
-- สแกนจริงกับ VM ทดสอบ (AlmaLinux) ผ่าน VirtualBox Host-only Network
-- ยืนยัน Auto-Ban, Delta Reporting, และ Telegram Notification ทำงานถูกต้องครบวงจร
-
-## ⚠️ ข้อควรระวัง
-
-ใช้สแกน ตรวจจับ หรือทดสอบเฉพาะระบบที่คุณเป็นเจ้าของหรือได้รับอนุญาตให้ทดสอบเป็นลายลักษณ์อักษรเท่านั้น ผู้พัฒนาไม่รับผิดชอบต่อการนำไปใช้ในทางที่ผิดกฎหมาย
-
-## 👤 ผู้พัฒนา
-
-Khawtommat
+- หน้าต่าง GUI ปรับขนาดได้ (resizable), ขนาดต่ำสุด 1024×650
+- ปิดโปรแกรมระหว่างมี process กำลังรันอยู่ จะมีกล่องยืนยันก่อนเสมอ (และ
+  จะพยายาม terminate process ให้ก่อนปิดจริง)
+- ค่าตั้งค่า Project Directory / Database Path ที่บันทึกในหน้า Settings
+  เก็บไว้ที่ `~/.microsoc_gui_config.json` (ไม่มี secret ใดๆ อยู่ในไฟล์นี้)
