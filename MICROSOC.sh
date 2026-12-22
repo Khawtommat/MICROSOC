@@ -57,6 +57,20 @@ cd "$SCRIPT_DIR" || exit 1
 DB_FILE="microsoc.db"
 DASHBOARD_FILE="dashboard.html"
 
+# Launcher นี้เป็น interactive โดยตั้งใจ แต่ต้องมีทางออกที่ปลอดภัยสำหรับ
+# การตรวจสอบ usage: เดิม `./MICROSOC.sh -h` ถูกมองเป็น stdin ที่ปิดแล้ว
+# แล้ววนถามชื่อ log ไปเรื่อย ๆ.
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    cat <<'EOF'
+วิธีใช้: ./MICROSOC.sh
+
+เปิด workflow แบบ interactive สำหรับ Log Sentinel, Smart Recon และ Report.
+โปรแกรมจะถามไฟล์ log, target, และตัวเลือกการสแกนทีละขั้น
+โดย Auto-Ban ปิดเป็นค่าเริ่มต้น.
+EOF
+    exit 0
+fi
+
 echo "==========================================================="
 echo "Starting Micro-SOC..."
 echo "==========================================================="
