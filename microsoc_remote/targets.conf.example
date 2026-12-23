@@ -1,0 +1,9 @@
+# targets.conf — รายชื่อ server เป้าหมายที่จะให้ MICROSOC ดึง SSH log +
+# สแกนพอร์ตอัตโนมัติ (ดูวิธีตั้งค่าใน README_REMOTE.md)
+#
+# รูปแบบ (คั่นด้วยช่องว่าง, บรรทัดที่ขึ้นต้นด้วย # คือคอมเมนต์):
+#   name   host   port   ssh_user   keyfile   scan_target(ไม่บังคับ, default=host)
+#
+# ตัวอย่าง (ลบ # ออกแล้วแก้ให้ตรงกับ server จริงของคุณ):
+# web01   203.0.113.10   22   microsoc-reader   /home/USER/microsoc/microsoc_remote/keys/web01_pull_key
+# db01    203.0.113.20   22   microsoc-reader   /home/USER/microsoc/microsoc_remote/keys/db01_pull_key   203.0.113.20
